@@ -133,11 +133,11 @@ shotswappy() {
 	tmpfile=$(mktemp)
 	grim -g "$(slurp)" - >"$tmpfile" 
 
-  # Copy without saving
-  if [[ -s "$tmpfile" ]]; then
+	if [[ -s "$tmpfile" ]]; then
 		wl-copy <"$tmpfile"
-    notify_view "swappy"
-  fi
+		cp "$tmpfile" "$dir/$file"
+		notify_view "swappy"
+	fi
 }
 
 if [[ ! -d "$dir" ]]; then
