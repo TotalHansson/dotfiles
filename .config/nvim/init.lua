@@ -1,3 +1,12 @@
+local go_bin_dirs = { "/usr/local/go/bin", vim.fn.expand("~/go/bin") }
+local path_entries = vim.split(vim.env.PATH or "", ":", { plain = true })
+for _, directory in ipairs(go_bin_dirs) do
+	if vim.fn.isdirectory(directory) == 1 and not vim.tbl_contains(path_entries, directory) then
+		table.insert(path_entries, directory)
+	end
+end
+vim.env.PATH = table.concat(path_entries, ":")
+
 -- Set <space> as the leader key
 -- See `:help mapleader`
 --  NOTE: Must happen before plugins are loaded (otherwise wrong leader will be used)
@@ -162,7 +171,7 @@ require("lazy").setup({
 
 	-- Plugins can be loaded in the following formats:
 	--   'link' (for example 'tpope/vim-fugitive')
-	--   { 'link', opts = {} } for staic configuration
+	--   { 'link', opts = {} } for static configuration
 	--   { 'link', config = function() ... end } for dynamic LUA configuration
 
 	"tpope/vim-fugitive", -- Enables `:Git` commands
@@ -366,11 +375,11 @@ require("lazy").setup({
 			map("<leader>s.", builtin.oldfiles, '"." for repeat)')
 			map("<leader><leader>", builtin.buffers, "[ ] Find existing buffers")
 
-			-- Disable fire preview and use dropdown style for find_files
+			-- Disable file preview and use dropdown style for find_files
 			map("<leader>sf", function()
 				builtin.find_files(themes.get_dropdown({
 					previewer = false,
-					search_dirs = { ".", ".github/" },
+					hidden = true,
 				}))
 			end, "[S]earch [F]iles")
 
@@ -384,7 +393,10 @@ require("lazy").setup({
 				builtin.grep_string(grep_opts)
 			end, "[S]earch current [W]ord")
 			map("<leader>sg", function()
-				builtin.live_grep(grep_opts)
+				builtin.live_grep(vim.tbl_extend("force", grep_opts, {
+					additional_args = { "--hidden" },
+					search_dirs = { "." },
+				}))
 			end, "[S]earch by [G]rep")
 
 			-- Shortcut for searching your Neovim configuration files
@@ -707,6 +719,7 @@ require("lazy").setup({
 			-- for you, so that they are available from within Neovim.
 			local ensure_installed = vim.tbl_keys(servers or {})
 			vim.list_extend(ensure_installed, {
+				"cspell",
 				"gofumpt", -- Used to format Go code
 				"goimports", -- Used to format Go code
 				"gopls",
@@ -744,13 +757,23 @@ require("lazy").setup({
 		event = { "BufReadPost", "BufNewFile" },
 		config = function()
 			local lint = require("lint")
+			local cspell_config = vim.fn.stdpath("config") .. "/cspell.json"
+
+			vim.keymap.set("n", "<leader>iw", function()
+				require("cspell_words").ignore_word(cspell_config, lint)
+			end, { desc = "[I]gnore [W]ord in shared CSpell wordlist" })
+
 			local golangcilint = lint.linters.golangcilint
-			golangcilint.args[#golangcilint.args] = function()
-				local path = vim.api.nvim_buf_get_name(0)
-				local directory = vim.fn.fnamemodify(path, ":p:h")
-				local go_mod = vim.fs.find("go.mod", { upward = true, path = directory })[1]
-				return go_mod and directory or path
+			if golangcilint.args then
+				golangcilint.args[#golangcilint.args] = function()
+					local path = vim.api.nvim_buf_get_name(0)
+					local directory = vim.fn.fnamemodify(path, ":p:h")
+					local go_mod = vim.fs.find("go.mod", { upward = true, path = directory })[1]
+
+					return go_mod and directory or path
+				end
 			end
+
 			lint.linters_by_ft = {
 				go = { "golangcilint" },
 				markdown = { "editorconfig-checker" },
@@ -761,7 +784,7 @@ require("lazy").setup({
 			local lint_augroup = vim.api.nvim_create_augroup("lint", { clear = true })
 			vim.api.nvim_create_autocmd({ "BufEnter", "BufWritePost" }, {
 				group = lint_augroup,
-				callback = function()
+				callback = function(event)
 					-- Only run the linter in buffers that you can modify in order to
 					-- avoid superfluous noise, notably within the handy LSP pop-ups that
 					-- describe the hovered symbol using Markdown.
@@ -777,10 +800,13 @@ require("lazy").setup({
 
 						local path = vim.api.nvim_buf_get_name(0)
 						if path:match("/%.github/workflows/[^/]+%.ya?ml$") then
-    						lint.try_lint("actionlint")
+							lint.try_lint("actionlint")
 						end
 
 						lint.try_lint(nil, lint_opts)
+						-- if event.event == "BufWritePost" then
+						lint.try_lint("cspell")
+						-- end
 					end
 				end,
 			})
@@ -905,7 +931,13 @@ require("lazy").setup({
 			},
 
 			completion = {
-				documentation = { auto_show = true, auto_show_delay_ms = 0 },
+				documentation = {
+					auto_show = true,
+					auto_show_delay_ms = 0,
+					window = {
+						max_height = 10000,
+					},
+				},
 				list = { selection = { preselect = false, auto_insert = false } },
 				ghost_text = { enabled = true },
 			},
